@@ -1,0 +1,43 @@
+# One panel per server. Installed into /opt/panel by deploy/install.sh; the panel's data is ./data.
+name: panel
+
+services:
+  panel:
+    image: ${PANEL_IMAGE:-prodajnich-panel:latest}
+    restart: unless-stopped
+    environment:
+      PANEL_HOME: /data
+      # whose X-Forwarded-For the panel believes: the private ranges Caddy's address comes from (narrowing to Caddy
+      # alone needs its own network: see docs/BUGS.md)
+      FORWARDED_ALLOW_IPS: 127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+    volumes:
+      - ./data:/data
+    expose:
+      - "8000"
+    stop_grace_period: 300s  # a stop waits for a supplier purchase in flight
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - panel
+    # another web server already on 80/443: PANEL_HTTP_PORT / PANEL_HTTPS_PORT / PANEL_BIND in .env
+    ports:
+      - "${PANEL_BIND:-0.0.0.0}:${PANEL_HTTP_PORT:-80}:80"
+      - "${PANEL_BIND:-0.0.0.0}:${PANEL_HTTPS_PORT:-443}:443"
+    environment:
+      # a domain gets HTTPS by itself; ":80" = plain HTTP by IP
+      PANEL_DOMAIN: ${PANEL_DOMAIN:-:80}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
